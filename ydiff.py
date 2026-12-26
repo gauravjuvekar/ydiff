@@ -428,12 +428,13 @@ class DiffParser:
 class DiffMarker:
 
     def __init__(self, side_by_side=False, width=0, tab_width=8, wrap=False,
-                 theme='default'):
+                 theme='default', highlight=None):
         self._side_by_side = side_by_side
         self._width = width
         self._tab_width = tab_width
         self._wrap = wrap
         self._theme = theme
+        self._highlight_line = 'whole-line' in (highlight or ())
         self._tint = lambda s, k: _colorize(s, k, theme=theme)
         colors = set(sum(_all_themes()[theme].values(), []))
         self._codes = tuple('\x1b[%sm' % c for c in colors)
@@ -459,12 +460,24 @@ class DiffMarker:
                         # The '+' char after \0 is kept
                         # DEBUG: yield 'NEW: %s %s\n' % (old, new)
                         line = new[1].strip('\0\1')
-                        yield self._tint(line, 'new_line')
+                        if self._highlight_line and line.startswith('+'):
+                            yield (self._tint('+', 'new_line') +
+                                   self._tint(line[1:], 'inserted_text'))
+                        elif self._highlight_line:
+                            yield self._tint(line, 'inserted_text')
+                        else:
+                            yield self._tint(line, 'new_line')
                     elif not new[0]:
                         # The '-' char after \0 is kept
                         # DEBUG: yield 'OLD: %s %s\n' % (old, new)
                         line = old[1].strip('\0\1')
-                        yield self._tint(line, 'old_line')
+                        if self._highlight_line and line.startswith('-'):
+                            yield (self._tint('-', 'old_line') +
+                                   self._tint(line[1:], 'deleted_text'))
+                        elif self._highlight_line:
+                            yield self._tint(line, 'deleted_text')
+                        else:
+                            yield self._tint(line, 'old_line')
                     else:
                         # DEBUG: yield 'CHG: %s %s\n' % (old, new)
                         a, b = _word_diff(old[1], new[1])
@@ -536,12 +549,16 @@ class DiffMarker:
                         right = right.rstrip('\1')
                         if right.startswith('\0+'):
                             right = right[2:]
-                        right = self._tint(right, 'new_line')
+                        kind = ('inserted_text' if self._highlight_line
+                                else 'new_line')
+                        right = self._tint(right, kind)
                     elif not new[0]:
                         left = left.rstrip('\1')
                         if left.startswith('\0-'):
                             left = left[2:]
-                        left = self._tint(left, 'old_line')
+                        kind = ('deleted_text' if self._highlight_line
+                                else 'old_line')
+                        left = self._tint(left, kind)
                         right = ''
                     else:
                         left, right = _word_diff(left, right)
@@ -612,7 +629,7 @@ def markup_to_pager(stream, opts):
 
     marker = DiffMarker(side_by_side=opts.side_by_side, width=opts.width,
                         tab_width=opts.tab_width, wrap=opts.wrap,
-                        theme=opts.theme)
+                        theme=opts.theme, highlight=opts.highlight)
     term_width = _terminal_width()
     separator = _colorize('─' * (term_width - 1) + '\n', 'file_separator',
                           theme=opts.theme)
@@ -734,6 +751,12 @@ def _parse_args():
     parser.add_argument(
         '-c', '--color', default='auto', metavar='WHEN',
         help="colorize mode 'auto' (default), 'always', or 'never'")
+    parser.add_argument(
+        '-H', '--highlight', metavar='STYLE', action='append',
+        choices=('change', 'whole-line'),
+        help='highlight with high contrast: "change" (default; kept for '
+             'compatibility) or "whole-line" (highlight entire added/deleted '
+             'lines)')
     parser.add_argument(
         '-t', '--tab-width', type=int, default=8, metavar='N',
         help='convert tab chars to this many spaces (default: 8)')

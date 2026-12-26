@@ -404,6 +404,38 @@ class DiffMarkupTest(unittest.TestCase):
         self.assertIn(' f', line2)
         self.assertNotIn('f    ', line2)
 
+    def test_markup_whole_line_highlight_unified(self):
+        hunk = ydiff.Hunk([], '@@ -1 +1 @@\n', (1, 1), (1, 1))
+        hunk.append(('-', 'old\n'))
+        hunk.append((' ', 'ctx\n'))
+        hunk.append(('+', 'new\n'))
+        diff = ydiff.UnifiedDiff([], '--- a\n', '+++ b\n', [hunk])
+        marker = ydiff.DiffMarker(highlight=['whole-line'])
+
+        out = list(marker.markup(diff))
+        self.assertEqual(out[3], '\x1b[31m-\x1b[0m\x1b[7m\x1b[31mold\n\x1b[0m')
+        self.assertEqual(out[4], '\x1b[0m ctx\n\x1b[0m')
+        self.assertEqual(out[5], '\x1b[32m+\x1b[0m\x1b[7m\x1b[32mnew\n\x1b[0m')
+
+    def test_markup_whole_line_highlight_side_by_side(self):
+        diff = self._init_diff()
+        marker = ydiff.DiffMarker(side_by_side=True, width=7,
+                                  highlight=['change', 'whole-line'])
+
+        out = list(marker.markup(diff))
+        self.assertEqual(
+            out[6],
+            '\x1b[33m '
+            '\x1b[0m         '
+            '\x1b[0m\x1b[33m2\x1b[0m '
+            '\x1b[7m\x1b[32mspammm\x1b[0m\n')
+        self.assertEqual(
+            out[8],
+            '\x1b[33m3\x1b[0m '
+            '\x1b[7m\x1b[31mgarb\x1b[0m '
+            '\x1b[0m\x1b[33m '
+            '\x1b[0m \n')
+
 
 class UnifiedDiffTest(unittest.TestCase):
 
@@ -786,6 +818,7 @@ class MainUnitTests(unittest.TestCase):
             opts.tab_width = 8
             opts.wrap = False
             opts.theme = 'default'
+            opts.highlight = None
 
             ydiff.markup_to_pager(b'', opts)
             self.assertTrue(m_popen.called)
@@ -825,6 +858,13 @@ class MainUnitTests(unittest.TestCase):
                             return_value=(mock.Mock(theme='foo'), [])):
                 self.assertEqual(ydiff._main(), 1)
                 self.assertIn('Unknown theme', m_stderr.getvalue())
+
+    def test_parse_args_highlight(self):
+        with mock.patch.object(
+                sys, 'argv', ['ydiff', '-H', 'change', '-H', 'whole-line']):
+            opts, args = ydiff._parse_args()
+            self.assertEqual(opts.highlight, ['change', 'whole-line'])
+            self.assertEqual(args, [])
 
 
 class MainTest(unittest.TestCase):
